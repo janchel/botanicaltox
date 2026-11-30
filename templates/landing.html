@@ -129,7 +129,7 @@ footer strong{color:var(--ink)}
 <p class="sub">Four tools share one pipeline. Start with a plant or a file of molecules.</p>
 <div class="tools">
 <article class="panel tool t1"><h3><svg viewBox="0 0 32 32"><path d="M5 27V5M5 27h22M9 21l6-7 5 4 7-10"/></svg>Train a model</h3>
-<p>Upload a CSV or Excel file of SMILES and labels. CRABLOX extracts 221 molecular descriptors, trains a Random Forest, and shows ROC curves and confusion matrices.</p>
+<p>Upload a CSV or Excel file of SMILES and labels. CRABLOX extracts 204 standard + 4 topological = 208 features Hepatotoxicity 215 + 4 = 219, trains a Random Forest, and shows ROC curves and confusion matrices.</p>
 <ul class="chips"><li>Activity or toxicity</li><li>ROC curves</li><li>Confusion matrix</li></ul>
 <a class="btn line" href="{{ url_for('train') }}">Train a model</a></article>
 <article class="panel tool t2"><h3><svg viewBox="0 0 32 32"><path d="M16 3l11 6.5v13L16 29 5 22.5v-13z"/><path d="M16 11v10M11 14l5-3 5 3"/></svg>Predict compounds</h3>

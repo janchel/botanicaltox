@@ -44,6 +44,7 @@ models/*.pkl
 !models/activity_aug26.pkl
 !models/toxicity_aug26.pkl
 models/owners.json
+models/*.train.json
 
 # OS files
 ._*
