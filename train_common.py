@@ -423,12 +423,13 @@ def train_random_forest(
         model.fit(X_train, y_train)
         best_params = model.get_params()
 
-    # ── Calibrate probabilities (notebook: isotonic for toxicity, sigmoid for activity) ──
+    # ── Calibrate probabilities (students' notebook: isotonic for both tasks) ──
     if calibrate:
-        if task == "toxicity":
+        # Students' ver3.1: both models use isotonic calibration. Sigmoid on
+        # the small activity set compressed every score to 0.31-0.48, so no
+        # compound could be called active; isotonic preserves the score range.
+        if task in ("toxicity", "activity"):
             method = "isotonic"
-        elif task == "activity":
-            method = "sigmoid"
         else:
             method = "isotonic" if len(X_train) >= 1000 else "sigmoid"
         cal_folds = max(2, min(5, len(X_train)))

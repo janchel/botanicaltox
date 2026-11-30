@@ -413,6 +413,72 @@ def save_training_manifest(task_key: str, model_name: str, label_col: str, recor
     return p
 
 
+def parent_smiles(smiles) -> str | None:
+    """Canonical SMILES of the largest fragment (desalted parent structure).
+
+    Used for train/screen overlap checks, matching the students' notebook:
+    salts and multi-component SMILES are compared by their parent structure.
+    """
+    mol = Chem.MolFromSmiles(str(smiles))
+    if mol is None:
+        return None
+    frags = Chem.GetMolFrags(mol, asMols=True, sanitizeFrags=False)
+    if len(frags) > 1:
+        mol = max(frags, key=lambda f: f.GetNumHeavyAtoms())
+    return Chem.MolToSmiles(mol)
+
+
+def load_training_parents(task_key: str, model_name: str) -> set | None:
+    """Parent structures used by a model, or None if no manifest exists."""
+    manifest = load_training_manifest(task_key, model_name)
+    if manifest is None:
+        return None
+    parents = set()
+    for r in manifest["records"]:
+        p = r.get("parent") or parent_smiles(r.get("smiles", ""))
+        if p:
+            parents.add(p)
+    return parents
+
+
+def find_train_screen_overlap(df, smiles_col, selected_model, tasks):
+    """Find uploaded compounds whose desalted parent structure is in a model's
+    stored training set. Returns [(task, [compound_id, ...]), ...].
+
+    Mirrors the students' notebook train/screen overlap guard: such compounds
+    are recall, not prediction, and would dominate the Top-15 ranking.
+    """
+    overlaps = []
+    if not smiles_col:
+        return overlaps
+    parents = df[smiles_col].apply(parent_smiles)
+    ids = (
+        df["Compound_ID"].astype(str).tolist()
+        if "Compound_ID" in df.columns
+        else [str(i) for i in df.index]
+    )
+    for task in tasks:
+        train_parents = load_training_parents(task, selected_model)
+        if train_parents is None:
+            continue
+        mask = parents.isin(train_parents).to_numpy()
+        if mask.any():
+            overlaps.append((task, [ids[i] for i in np.flatnonzero(mask)]))
+    return overlaps
+
+
+def warn_missing_overlap_manifests(tasks, selected_model):
+    """Warn (flash) when a selected model has no manifest to check against."""
+    missing = [t for t in tasks if load_training_parents(t, selected_model) is None]
+    for task in missing:
+        flash(
+            f"⚠️ No training-data manifest for the '{task}' model '{selected_model}' — "
+            "train/screen overlap could not be checked.",
+            "error",
+        )
+    return missing
+
+
 def build_training_records(
     frame: pd.DataFrame,
     smiles_col: str,
@@ -437,6 +503,7 @@ def build_training_records(
             "id": sid or "",
             "smiles": smi,
             "canon": canon,
+            "parent": parent_smiles(smi),
             "label": int(lab),
         })
     return records
@@ -1359,6 +1426,19 @@ def run_training_job(
 
             y_test_pred = model.predict(X_test)
             y_test_proba = model.predict_proba(X_test)[:, 1]
+
+            # Students' ver3.1 calibration guard: if calibration squeezes every
+            # test score below 0.5 while the raw forest does not, the decision
+            # layer is effectively disabled. Stop instead of saving a silent
+            # broken model.
+            raw_test_proba = calibrated_estimator(model).predict_proba(X_test)[:, 1]
+            if raw_test_proba.max() >= 0.5 > y_test_proba.max():
+                raise ValueError(
+                    f"{task_key} calibration compressed every test score below 0.5 "
+                    f"(calibrated max {y_test_proba.max():.3f} vs raw forest max "
+                    f"{raw_test_proba.max():.3f}). Change the calibration method."
+                )
+
             test_ids = (
                 df.loc[X_test.index, "Compound_ID"].values
                 if "Compound_ID" in df.columns
@@ -1663,6 +1743,37 @@ def predict():
         selected_model = request.form.get("model_name", "default").strip()
         if not selected_model:
             selected_model = "default"
+
+        # Train/screen overlap guard (students' notebook ver3): compounds that
+        # were used to train the selected model are recall, not prediction.
+        model_dir = app.config["MODEL_FOLDER"]
+        guard_tasks = []
+        if predict_activity and (
+            (model_dir / f"activity_{selected_model}.pkl").exists()
+            or (model_dir / "activity.pkl").exists()
+        ):
+            guard_tasks.append("activity")
+        if predict_toxicity and (
+            (model_dir / f"toxicity_{selected_model}.pkl").exists()
+            or (model_dir / "toxicity.pkl").exists()
+        ):
+            guard_tasks.append("toxicity")
+        if smiles_col and guard_tasks:
+            warn_missing_overlap_manifests(guard_tasks, selected_model)
+            overlaps = find_train_screen_overlap(df, smiles_col, selected_model, guard_tasks)
+            if overlaps:
+                parts = []
+                for task, ids in overlaps:
+                    shown = ", ".join(str(x) for x in ids[:8])
+                    if len(ids) > 8:
+                        shown += f" (+{len(ids) - 8} more)"
+                    parts.append(f"{task}: {shown}")
+                raise ValueError(
+                    "Some uploaded compounds are identical to compounds used to train "
+                    "the selected model(s). These are recall, not prediction — remove "
+                    "them from the upload or retrain after excluding them. Overlaps: "
+                    + "; ".join(parts)
+                )
 
         # Activity prediction
         if predict_activity:
@@ -2104,6 +2215,31 @@ def ranking():
 
         selected_model = request.form.get("model_name", "default").strip() or "default"
         tasks_found = []
+
+        # Train/screen overlap guard (students' notebook ver3): identical parent
+        # structures from the training set would dominate the ranking.
+        model_dir = app.config["MODEL_FOLDER"]
+        guard_tasks = []
+        if (model_dir / f"activity_{selected_model}.pkl").exists() or (model_dir / "activity.pkl").exists():
+            guard_tasks.append("activity")
+        if (model_dir / f"toxicity_{selected_model}.pkl").exists() or (model_dir / "toxicity.pkl").exists():
+            guard_tasks.append("toxicity")
+        if smiles_col and guard_tasks:
+            warn_missing_overlap_manifests(guard_tasks, selected_model)
+            overlaps = find_train_screen_overlap(df, smiles_col, selected_model, guard_tasks)
+            if overlaps:
+                parts = []
+                for task, ids in overlaps:
+                    shown = ", ".join(str(x) for x in ids[:8])
+                    if len(ids) > 8:
+                        shown += f" (+{len(ids) - 8} more)"
+                    parts.append(f"{task}: {shown}")
+                raise ValueError(
+                    "Some uploaded compounds are identical to compounds used to train "
+                    "the selected model(s). These are recall, not prediction — remove "
+                    "them from the upload or retrain after excluding them. Overlaps: "
+                    + "; ".join(parts)
+                )
 
         # Activity prediction
         act_path = app.config["MODEL_FOLDER"] / f"activity_{selected_model}.pkl"

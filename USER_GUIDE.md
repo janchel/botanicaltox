@@ -409,6 +409,12 @@ BEFORE YOU START — The Workflow
     4. Check "Activity" and/or "Toxicity" (both by default)
     4. Click "Predict"
 
+    ⚠️  TRAIN/SCREEN OVERLAP: if an uploaded compound is identical (after
+        desalting) to one used to train the selected model, the app stops
+        and lists the offending IDs — those scores would be recall, not
+        prediction. Models trained before training-data tracking have no
+        stored manifest, so the check is skipped with a warning for them.
+
 
 2.3  Understanding the Results
 ────────────────────────────────
@@ -626,6 +632,12 @@ BEFORE YOU START — The Workflow
          (may show same compound multiple times in top 15)
     5. Click "Rank Top Compounds"
 
+    ⚠️  TRAIN/SCREEN OVERLAP: the app refuses to rank compounds that are
+        identical (after desalting) to the selected model's training set,
+        because such rows would dominate the Top 15 as recall rather than
+        prediction. Legacy models without a training manifest produce a
+        warning instead of a block.
+
 4.4  Sample Output — Top 15 Ranked Compounds
 ────────────────────────────────────────────
 
@@ -734,16 +746,18 @@ A: The model is 85% confident in its prediction. Scores close to 0.5
 
 Q: What is probability calibration?
 A: Random Forest scores naturally bunch up near 0 or 1, which makes
-   them unreliable as percentages. The app calibrates them (sigmoid for
-   Activity, isotonic for Toxicity) so a score of 0.80 genuinely means
-   "80% likely". This is important when scores are combined into a
-   ranking.
+   them unreliable as percentages. The app calibrates both models with
+   isotonic calibration so a score of 0.80 genuinely means "80% likely",
+   and refuses to save a model if calibration pushes every score below the
+   0.5 decision threshold. This is important when scores are combined into
+   a ranking.
 
 Q: What is scaffold-aware splitting?
-A: Chemically similar compounds (same molecular scaffold) are kept on
-   the same side of the train/test split. This stops the model from
-   "cheating" by having a near-twin of a test compound in its training
-   data — giving you honest evaluation scores instead of inflated ones.
+A: Chemically similar compounds (same generic Bemis–Murcko scaffold —
+   the ring-and-linker core with side chains stripped) are kept on the
+   same side of the train/test split. This stops the model from "cheating"
+   by having a near-twin of a test compound in its training data — giving
+   you honest evaluation scores instead of inflated ones.
 
 Q: How many compounds do I need to train?
 A: Minimum 20-30 for basic functionality. 100+ for reliable results.

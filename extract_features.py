@@ -32,6 +32,7 @@ import numpy as np
 import pandas as pd
 from rdkit import Chem
 from rdkit.Chem import Descriptors
+from rdkit.Chem.Scaffolds import MurckoScaffold
 from rdkit.ML.Descriptors import MoleculeDescriptors
 
 warnings.filterwarnings("ignore")
@@ -423,15 +424,30 @@ def main():
 # ── Notebook-inspired improvements (refinedd_code.ipynb) ────────────────────
 
 def scaffold_id(smiles):
-    """First block of the InChIKey = the molecule's constitution (ignores
-    stereochemistry/tautomer details). Compounds sharing this are treated as
-    the same 'group' so near-duplicates never split across train/test."""
+    """Generic Bemis–Murcko scaffold (students' ver3+ methodology).
+
+    Strips side chains to the ring-and-linker core, then replaces every atom
+    with carbon and every bond with a single bond, so all analogues of one
+    series share one group and stay on one side of the train/test split.
+    The older InChIKey-constitution rule created ~1 group per compound
+    (1156 groups for 1,156 toxicity compounds), making grouped splitting
+    behave like a random split. Acyclic molecules reduce to an empty
+    scaffold; fall back to constitution so they don't collapse into one
+    giant group.
+    """
     if smiles is None:
         return None
     mol = Chem.MolFromSmiles(str(smiles))
     if mol is None:
         return None
-    return Chem.MolToInchiKey(mol).split("-")[0]
+    try:
+        core = MurckoScaffold.MakeScaffoldGeneric(
+            MurckoScaffold.GetScaffoldForMol(mol)
+        )
+        smi = Chem.MolToSmiles(core)
+        return smi if smi else "ACYCLIC_" + Chem.MolToInchiKey(mol).split("-")[0]
+    except Exception:
+        return "ACYCLIC_" + Chem.MolToInchiKey(mol).split("-")[0]
 
 
 def clean_descriptor_matrix(df, descriptor_cols, impute_medians=None, inplace=False):

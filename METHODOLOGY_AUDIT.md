@@ -4,6 +4,14 @@ Branch: `methodology-notebook-review` (from `1vcpu-tuning`)
 Notebook: `newmethodology_november.ipynb` (CRABLOX “ver3” + ver3.1 patch)
 App code reviewed: `extract_features.py`, `train_common.py`, `app.py` (`run_training_job`, ranking), `templates/landing.html`.
 
+## Implementation status
+
+**Phase 1 implemented on `methodology-notebook-review`** (scaffold rule,
+activity isotonic calibration + compression guard, train/screen overlap guard,
+documentation). The notebook's own dataset files are not in this repository,
+so the bundled app datasets were not swapped; the app remains upload-based and
+the audit's dataset caveat still applies.
+
 ## Verdict
 
 **Not the same pipeline.** The app reproduces the *core* Random Forest recipe

@@ -21,8 +21,9 @@ Built by **The Science and Technology Education Center (STEC) — Batch of 2027*
 - **Model ownership** — only the owner (or an admin) can delete a trained model.
 
 ### ML pipeline highlights (v4)
-- **Scaffold-aware splitting** — no near-duplicate leakage between train/test.
-- **Probability calibration** — trustworthy, comparable scores (sigmoid for activity, isotonic for toxicity).
+- **Scaffold-aware splitting** — generic Bemis–Murcko scaffold groups keep analogues on one side of the train/test split.
+- **Probability calibration** — isotonic calibration for both activity and toxicity, with a guard against scores compressing below the 0.5 decision threshold.
+- **Train/screen overlap guard** — prediction and ranking reject compounds identical (after desalting) to a selected model's stored training set, instead of presenting recall as prediction.
 - **Training-median imputation** — consistent preprocessing at prediction time.
 - **Robust descriptor cleaning** — handles RDKit edge cases (SIGFPE protection for BalabanJ/Ipc/AvgIpc).
 - **Notebook-aligned** — GridSearchCV with MCC scoring, 217+4 features (RDKit 2026.03).
@@ -136,9 +137,9 @@ The reference pipeline lives in `CRABLOX_Colab_Complete_Pipeline.ipynb` — a Co
 |------|--------------|--------------|
 | 1 | `CalcDescriptors(mols, desc_list)` | Computes 217 molecular descriptors via RDKit 2026.03 |
 | 2 | `wiener_index(mol)`, `zagreb_indices(mol)`, `BalabanJ` | Adds 4 topological indices (**Wiener, Zagreb1, Zagreb2, Balaban_RDKit**) → 221 features total. These column names match the ranking-output columns exactly |
-| 3 | `StratifiedGroupKFold` / `GroupShuffleSplit` | Scaffold-aware train/test split — compounds with the same scaffold never leak across splits |
+| 3 | `StratifiedGroupKFold` / `GroupShuffleSplit` | Scaffold-aware train/test split using generic Bemis–Murcko scaffold groups — analogues never leak across splits |
 | 4 | `GridSearchCV(..., scoring= MCC)` | Hyperparameter search optimizing Matthews Correlation Coefficient (not accuracy or AUC) |
-| 5 | `isotonic_regression` (toxicity) / `sigmoid` (activity) | Calibrates prediction probabilities so scores are comparable across models |
+| 5 | `CalibratedClassifierCV` (isotonic for both models) | Calibrates prediction probabilities so scores keep their range and are comparable across models |
 | 6 | `Priority = Activity_Score × (1 − Toxicity_Score)` | Ranks compounds — high activity + low toxicity = top priority |
 
 ### What we changed in the app to match
@@ -146,7 +147,9 @@ The reference pipeline lives in `CRABLOX_Colab_Complete_Pipeline.ipynb` — a Co
 | App file | Change | Why |
 |----------|--------|-----|
 | `extract_features.py` | `compute_topological_indices()` now returns the 4 notebook-aligned columns **Wiener, Zagreb1, Zagreb2, Balaban_RDKit** (added `balaban_index()` with SIGFPE protection, reused `_largest_fragment()`); added Ipc/AvgIpc SIGFPE protection | The training pipeline now actually includes Balaban (it previously only listed "BalabanJ" but never computed it), and the topo column names match the ranking route exactly so trained models align with ranking input |
-| `train_common.py` | Switched from `RandomizedSearchCV(ROC-AUC)` to `GridSearchCV(MCC)`, added task-specific param grids, task-specific calibration (sigmoid=activity, isotonic=toxicity) | Notebook uses MCC scoring and different calibration per task |
+| `train_common.py` | Switched from `RandomizedSearchCV(ROC-AUC)` to `GridSearchCV(MCC)`, added task-specific param grids; both tasks use isotonic calibration per the students' ver3.1 notebook | Notebook uses MCC scoring; sigmoid on the small activity set compressed every score below 0.5, so the notebook moved to isotonic |
+| `extract_features.py` | `scaffold_id()` now returns a generic Bemis–Murcko scaffold (acyclic fallback) instead of the InChIKey constitution block | The InChIKey rule gave ~1 group per compound (1,156 groups / 1,156 toxicity rows), so grouped splitting behaved like random splitting; Murcko groups give 593 groups on the same data |
+| `app.py` | Train/screen overlap guard on Predict and Rank, plus a calibration-compression guard after training | Notebook asserts the screening library is disjoint from training and that calibration does not push all scores below 0.5 |
 | `train_common.py` | `load_features_and_labels()` now returns 4-tuple `(X, y, descriptor_cols, impute_medians)` with median imputation + drop cols >5% NaN | Matches notebook's preprocessing: impute with training medians, drop unstable descriptors |
 | `run.sh` | Prefers conda env `~/miniforge3/envs/crablox/` over pip venv | Both current conda-forge and PyPI `rdkit` provide the 2026.x descriptor set; conda is used first for parity with the reference notebook (legacy `rdkit-pypi` must be avoided) |
 | `app.py` | Training routes unpack 4-tuple, pass `task=` to `train_random_forest()` | Wires up the new calibration and param grid logic per task |
