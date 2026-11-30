@@ -17,6 +17,8 @@
 #   CRABLOX_DESC_BATCH_SIZE=1000  → RDKit batch size (lower = less peak RAM)
 #   CRABLOX_TUNE_MAX_ROWS=100000 → subsample cap for hyper-param search
 #                                  (default: 20000 on <=2 cores, else 100000)
+#   CRABLOX_Y_SCRAMBLES=20 / CRABLOX_PERMUTATIONS=200 /
+#   CRABLOX_BOOTSTRAPS=500 / CRABLOX_REPEATS=20 → robustness-check sizes
 # ─────────────────────────────────────────────────────────────────────────────
 set -e
 cd "$(dirname "$0")"

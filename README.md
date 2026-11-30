@@ -12,6 +12,8 @@ Built by **The Science and Technology Education Center (STEC) — Batch of 2027*
 
 - **Train ML models** — upload CSV/Excel with SMILES + labels, train Random Forest classifiers, view metrics, ROC curves, confusion matrices, and feature importance.
 - **Add data to an existing model** — append newly uploaded compounds to a previously trained model; already-known compounds are detected and listed, then the model is retrained on the combined set.
+- **Optional robustness checks** — Y-scrambling, exact permutation p-value, bootstrap confidence intervals, repeated scaffold-grouped evaluation, and a leak-free OOF F2 threshold.
+- **Applicability domain** — Predict and Rank add max-Tanimoto-to-training and in-domain/identity flags when the selected model has a training manifest.
 - **Export test results** — after training, download the held-out **test-set predictions** and a one-row **metrics summary** as CSV (mirrors the students' Colab notebook 1.6a/2.6a).
 - **Predict compounds** — upload SMILES and get instant activity & toxicity predictions (downloadable as CSV).
 - **Plant search** — enter a plant name; the app looks up its known compounds in the built-in plant database (offline, no API key) and predicts their properties.
@@ -207,6 +209,10 @@ single-vCPU / 2 GB host, set:
 | `CRABLOX_TRAIN_JOBS` | `min(2, CPU cores)` | scikit-learn joblib processes; auto-clamped to the core count |
 | `CRABLOX_DESC_BATCH_SIZE` | `1000` | Molecules per RDKit batch (lower = less peak RAM) |
 | `CRABLOX_TUNE_MAX_ROWS` | `20000` (≤2 cores) / `100000` (>2 cores); `0` = no subsample | Above this many training rows, hyper-parameter search uses a stratified subsample (the final model still trains on all rows) |
+| `CRABLOX_Y_SCRAMBLES` | `20` | Y-scrambling runs in robustness checks |
+| `CRABLOX_PERMUTATIONS` | `200` | Permutation-test runs (notebook uses 1,000; raise if you can afford it) |
+| `CRABLOX_BOOTSTRAPS` | `500` | Bootstrap resamples for 95% CIs (notebook uses 2,000) |
+| `CRABLOX_REPEATS` | `20` | Repeated scaffold-grouped splits for the activity model |
 
 See `DEPLOYMENT.md` §2.1/§4.1. Large datasets also need CPU time: descriptor
 extraction and random-forest tuning are inherently slow on one core.

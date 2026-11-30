@@ -98,6 +98,21 @@
                         </div>
                     </div>
 
+                    <!-- Robustness Checks -->
+                    <div class="mb-4">
+                        <div class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox" id="robustnessSwitch" name="robustness">
+                            <label class="form-check-label fw-semibold" for="robustnessSwitch">
+                                Run robustness checks <span class="badge bg-info text-dark ms-1">Slow</span>
+                            </label>
+                        </div>
+                        <div class="form-text">
+                            Adds Y-scrambling, an exact permutation test, bootstrap confidence intervals,
+                            repeated scaffold-grouped evaluation, and a leak-free F2 threshold (students'
+                            notebook ver3.1). Runs after the model is trained; can take several minutes.
+                        </div>
+                    </div>
+
                     <!-- Hyperparameter Tuning -->
                     <div class="mb-4">
                         <div class="form-check form-switch">

@@ -356,6 +356,10 @@
     │ CRABLOX_TRAIN_JOBS     │ min(2, cpu_count)       │ sklearn processes │
     │ CRABLOX_DESC_BATCH_SIZE│ 1000                    │ RDKit batch size  │
     │ CRABLOX_TUNE_MAX_ROWS  │ 20k (<=2 cores) / 100k  │ tuning subsample  │
+    │ CRABLOX_Y_SCRAMBLES    │ 20                      │ robustness: label shuffles │
+    │ CRABLOX_PERMUTATIONS   │ 200                     │ robustness: permutation p │
+    │ CRABLOX_BOOTSTRAPS     │ 500                     │ robustness: 95% CIs │
+    │ CRABLOX_REPEATS        │ 20                      │ repeated grouped splits │
 
 4.2  App Settings (in app.py)
 ───────────────────────────────

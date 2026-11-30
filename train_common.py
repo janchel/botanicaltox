@@ -23,8 +23,12 @@ import seaborn as sns
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.metrics import (
     accuracy_score,
+    average_precision_score,
+    balanced_accuracy_score,
+    cohen_kappa_score,
     confusion_matrix,
     f1_score,
+    fbeta_score,
     matthews_corrcoef,
     precision_score,
     recall_score,
@@ -442,6 +446,34 @@ def train_random_forest(
 
 # ── Evaluation ──────────────────────────────────────────────────────────────
 
+def classification_metrics(y_true, y_pred, y_proba) -> dict:
+    """Full metric set used by the students' notebook (both splits)."""
+    cm = confusion_matrix(y_true, y_pred, labels=[0, 1])
+    tn, fp, fn, tp = cm.ravel() if cm.size == 4 else (0, 0, 0, 0)
+
+    def safe(fn):
+        try:
+            return round(float(fn()), 4)
+        except Exception:
+            return None
+
+    specificity = (tn / (tn + fp)) if (tn + fp) > 0 else None
+    return {
+        "accuracy": safe(lambda: accuracy_score(y_true, y_pred)),
+        "balanced_accuracy": safe(lambda: balanced_accuracy_score(y_true, y_pred)),
+        "precision": safe(lambda: precision_score(y_true, y_pred, zero_division=0)),
+        "recall": safe(lambda: recall_score(y_true, y_pred, zero_division=0)),
+        "specificity": round(specificity, 4) if specificity is not None else None,
+        "f1": safe(lambda: f1_score(y_true, y_pred, zero_division=0)),
+        "f2": safe(lambda: fbeta_score(y_true, y_pred, beta=2, zero_division=0)),
+        "mcc": safe(lambda: matthews_corrcoef(y_true, y_pred)),
+        "cohen_kappa": safe(lambda: cohen_kappa_score(y_true, y_pred)),
+        "roc_auc": safe(lambda: roc_auc_score(y_true, y_proba)),
+        "pr_auc": safe(lambda: average_precision_score(y_true, y_proba)),
+        "tp": int(tp), "tn": int(tn), "fp": int(fp), "fn": int(fn),
+    }
+
+
 def evaluate_model(
     model: RandomForestClassifier,
     X_train: pd.DataFrame,
@@ -468,22 +500,8 @@ def evaluate_model(
 
     metrics = {
         "task": task_name,
-        "train": {
-            "accuracy": round(accuracy_score(y_train, y_train_pred), 4),
-            "roc_auc": round(roc_auc_score(y_train, y_train_proba), 4),
-            "precision": round(precision_score(y_train, y_train_pred, zero_division=0), 4),
-            "recall": round(recall_score(y_train, y_train_pred, zero_division=0), 4),
-            "f1": round(f1_score(y_train, y_train_pred, zero_division=0), 4),
-            "mcc": round(matthews_corrcoef(y_train, y_train_pred), 4),
-        },
-        "test": {
-            "accuracy": round(accuracy_score(y_test, y_test_pred), 4),
-            "roc_auc": round(roc_auc_score(y_test, y_test_proba), 4),
-            "precision": round(precision_score(y_test, y_test_pred, zero_division=0), 4),
-            "recall": round(recall_score(y_test, y_test_pred, zero_division=0), 4),
-            "f1": round(f1_score(y_test, y_test_pred, zero_division=0), 4),
-            "mcc": round(matthews_corrcoef(y_test, y_test_pred), 4),
-        },
+        "train": classification_metrics(y_train, y_train_pred, y_train_proba),
+        "test": classification_metrics(y_test, y_test_pred, y_test_proba),
     }
 
     print("\n  ── Training Set ──")
@@ -493,21 +511,26 @@ def evaluate_model(
     for k, v in metrics["test"].items():
         print(f"    {k}: {v}")
 
-    # ── ROC Curve ──
-    fpr_train, tpr_train, _ = roc_curve(y_train, y_train_proba)
-    fpr_test, tpr_test, _ = roc_curve(y_test, y_test_proba)
+    # ── ROC Curve (only defined when both classes are present) ──
+    if y_train.nunique() >= 2 and y_test.nunique() >= 2:
+        fpr_train, tpr_train, _ = roc_curve(y_train, y_train_proba)
+        fpr_test, tpr_test, _ = roc_curve(y_test, y_test_proba)
 
-    fig, ax = plt.subplots(figsize=(6, 5))
-    ax.plot(fpr_train, tpr_train, label=f"Train (AUC={metrics['train']['roc_auc']:.3f})")
-    ax.plot(fpr_test, tpr_test, label=f"Test (AUC={metrics['test']['roc_auc']:.3f})")
-    ax.plot([0, 1], [0, 1], "k--", alpha=0.4)
-    ax.set_xlabel("False Positive Rate")
-    ax.set_ylabel("True Positive Rate")
-    ax.set_title(f"ROC Curve – {task_name}")
-    ax.legend()
-    fig.tight_layout()
-    fig.savefig(out / "graphs" / f"{task_name.lower().replace(' ', '_')}_roc.png", dpi=150)
-    plt.close(fig)
+        fig, ax = plt.subplots(figsize=(6, 5))
+        _train_auc = metrics["train"]["roc_auc"]
+        _test_auc = metrics["test"]["roc_auc"]
+        ax.plot(fpr_train, tpr_train,
+                label=f"Train (AUC={_train_auc:.3f})" if _train_auc is not None else "Train (AUC=n/a)")
+        ax.plot(fpr_test, tpr_test,
+                label=f"Test (AUC={_test_auc:.3f})" if _test_auc is not None else "Test (AUC=n/a)")
+        ax.plot([0, 1], [0, 1], "k--", alpha=0.4)
+        ax.set_xlabel("False Positive Rate")
+        ax.set_ylabel("True Positive Rate")
+        ax.set_title(f"ROC Curve – {task_name}")
+        ax.legend()
+        fig.tight_layout()
+        fig.savefig(out / "graphs" / f"{task_name.lower().replace(' ', '_')}_roc.png", dpi=150)
+        plt.close(fig)
 
     # ── Confusion Matrix ──
     cm = confusion_matrix(y_test, y_test_pred)

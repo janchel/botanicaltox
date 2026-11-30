@@ -8,9 +8,18 @@ App code reviewed: `extract_features.py`, `train_common.py`, `app.py` (`run_trai
 
 **Phase 1 implemented on `methodology-notebook-review`** (scaffold rule,
 activity isotonic calibration + compression guard, train/screen overlap guard,
-documentation). The notebook's own dataset files are not in this repository,
-so the bundled app datasets were not swapped; the app remains upload-based and
-the audit's dataset caveat still applies.
+documentation). **Phase 2 implemented as well**: extended metric set (balanced
+accuracy, specificity, F2, Cohen's kappa, PR-AUC, confusion counts), an optional
+robustness pipeline (Y-scrambling, permutation p-value, bootstrap CIs, repeated
+grouped CV, leak-free OOF F2 threshold), and AD-lite columns (max Tanimoto,
+in-domain flag, identity flag) on Predict/Rank.
+
+Still deferred: leverage/Williams plot, k-NN and RF-disagreement AD rules, the
+4-rule consensus AD table, reference-inhibitor comparison, ablation/ECFP4
+representation studies, and swapping in the notebook's dataset files (not
+present in this repository). The notebook's own dataset files are not in this
+repository, so the bundled app datasets were not swapped; the app remains
+upload-based and the audit's dataset caveat still applies.
 
 ## Verdict
 

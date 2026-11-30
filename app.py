@@ -59,8 +59,8 @@ from flask_login import (
 )
 
 # ── Import our ML modules ───────────────────────────────────────────────────
-from rdkit import Chem
-from rdkit.Chem import Draw
+from rdkit import Chem, DataStructs
+from rdkit.Chem import Draw, AllChem
 from rdkit.Chem import Descriptors
 from extract_features import (
     parse_smiles_column,
@@ -71,6 +71,7 @@ from extract_features import (
     clean_descriptor_matrix,
     scaffold_id,
 )
+import robustness as robustness_mod
 from train_common import (
     split_features_and_label,
     train_random_forest,
@@ -477,6 +478,66 @@ def warn_missing_overlap_manifests(tasks, selected_model):
             "error",
         )
     return missing
+
+
+_AD_FP_CACHE: dict = {}
+
+
+def morgan_fp(smiles, radius: int = 2, n_bits: int = 2048):
+    mol = Chem.MolFromSmiles(str(smiles))
+    if mol is None:
+        return None
+    return AllChem.GetMorganFingerprintAsBitVect(mol, radius, nBits=n_bits)
+
+
+def _training_fps(task_key: str, model_name: str, radius: int = 2, n_bits: int = 2048):
+    key = (task_key, model_name, radius, n_bits)
+    if key in _AD_FP_CACHE:
+        return _AD_FP_CACHE[key]
+    manifest = load_training_manifest(task_key, model_name)
+    fps = []
+    if manifest is not None:
+        for r in manifest["records"]:
+            fp = morgan_fp(r.get("smiles", ""), radius, n_bits)
+            if fp is not None:
+                fps.append(fp)
+    fps = fps or None
+    _AD_FP_CACHE[key] = fps
+    return fps
+
+
+def applicability_columns(df, smiles_col, task_key, model_name, threshold: float = 0.30):
+    """Applicability-domain columns (students' notebook ver3 AD-lite).
+
+    Returns None when the selected model has no training manifest. Identity
+    matches are already blocked by the overlap guard; the Tanimoto column
+    still flags close analogues and full extrapolation.
+    """
+    train_fps = _training_fps(task_key, model_name)
+    if not train_fps:
+        return None
+    manifest = load_training_manifest(task_key, model_name)
+    train_parents = {
+        p for p in (
+            r.get("parent") or parent_smiles(r.get("smiles", ""))
+            for r in manifest["records"]
+        ) if p
+    }
+
+    sims = []
+    for s in df[smiles_col].tolist():
+        fp = morgan_fp(s)
+        if fp is None:
+            sims.append(np.nan)
+        else:
+            sims.append(float(max(DataStructs.BulkTanimotoSimilarity(fp, train_fps))))
+    sims = pd.Series(sims, index=df.index)
+    parents = df[smiles_col].apply(parent_smiles)
+    return {
+        "Max_Train_Similarity": sims.round(4),
+        "In_Applicability_Domain": (sims >= threshold).fillna(False).astype(bool),
+        "Identical_to_Training": parents.isin(train_parents),
+    }
 
 
 def build_training_records(
@@ -942,6 +1003,7 @@ def train():
 
     tune = request.form.get("tune") == "on"
     append_to_existing = request.form.get("append") == "on"
+    run_robustness = request.form.get("robustness") == "on"
 
     sess_dir = get_session_dir()
     filename = secure_filename(file.filename)
@@ -998,6 +1060,7 @@ def train():
         custom_task_name=custom_task_name,
         tune=tune,
         append_to_existing=append_to_existing,
+        run_robustness=run_robustness,
         model_name=model_name,
         act_label=act_label,
         tox_label=tox_label,
@@ -1011,7 +1074,7 @@ def train():
 def run_training_job(
     job_id, sess_dir, upload_path, filename, train_activity, train_toxicity,
     custom_task_name, tune, model_name, act_label, tox_label, username,
-    append_to_existing=False,
+    append_to_existing=False, run_robustness=False,
 ):
     """
     Heavy training work, run in a background thread. Writes progress + the final
@@ -1389,6 +1452,8 @@ def run_training_job(
         all_metrics = {}
         all_graphs = {}
         all_best_params = {}
+        all_robustness = {}
+        robustness_files = {}
         export_files = {}
         combined_task_names = []
         overwritten = False
@@ -1437,6 +1502,84 @@ def run_training_job(
                     f"{task_key} calibration compressed every test score below 0.5 "
                     f"(calibrated max {y_test_proba.max():.3f} vs raw forest max "
                     f"{raw_test_proba.max():.3f}). Change the calibration method."
+                )
+
+            # ── Optional robustness checks (students' notebook ver3.1) ──
+            if run_robustness:
+                rf_params = {
+                    k: v for k, v in calibrated_estimator(model).get_params().items()
+                    if k in (
+                        "n_estimators", "max_depth", "min_samples_split",
+                        "min_samples_leaf", "max_features", "max_samples",
+                        "class_weight", "bootstrap", "criterion",
+                    )
+                }
+                rob_dir = sess_dir / "robustness"
+                rob_dir.mkdir(exist_ok=True)
+                n_scr = int(os.environ.get("CRABLOX_Y_SCRAMBLES", "20"))
+                n_perm = int(os.environ.get("CRABLOX_PERMUTATIONS", "200"))
+                n_boot = int(os.environ.get("CRABLOX_BOOTSTRAPS", "500"))
+                n_rep = int(os.environ.get("CRABLOX_REPEATS", "20"))
+                msg(f"Running robustness checks for '{task_key}'…")
+
+                rob = {
+                    "y_scrambling": robustness_mod.y_scrambling(
+                        X_train, y_train, X_test, y_test, rf_params, n=n_scr
+                    ),
+                    "permutation": robustness_mod.permutation_test(
+                        X_train, y_train, X_test, y_test, rf_params, n=n_perm
+                    ),
+                    "bootstrap_ci": robustness_mod.bootstrap_ci(
+                        y_test, y_test_proba, n=n_boot
+                    ),
+                    "repeated": None,
+                    "leak_free_threshold": None,
+                }
+                if task_key == "activity" and groups_task is not None:
+                    groups_train = groups_task.loc[X_train.index]
+                    rob["repeated"] = robustness_mod.repeated_grouped_evaluation(
+                        X_train, y_train, groups_train, rf_params, n=n_rep
+                    )
+                    rob["leak_free_threshold"] = robustness_mod.leak_free_f2_threshold(
+                        X_train, y_train, groups_train, rf_params, method="isotonic"
+                    )
+
+                # Raw arrays go to CSV/JSON files; the job page gets summaries.
+                pd.DataFrame({
+                    "scrambled_mcc": rob["y_scrambling"]["scrambled_mcc"]
+                }).to_csv(rob_dir / f"{task_key}_yscrambling.csv", index=False)
+                pd.DataFrame({
+                    "permuted_mcc": rob["permutation"]["permuted_mcc"]
+                }).to_csv(rob_dir / f"{task_key}_permutation.csv", index=False)
+                if rob["repeated"]:
+                    pd.DataFrame(rob["repeated"]["rows"]).to_csv(
+                        rob_dir / f"{task_key}_repeated_eval.csv", index=False
+                    )
+
+                rob_result = {
+                    "y_scrambling": {
+                        k: v for k, v in rob["y_scrambling"].items()
+                        if k != "scrambled_mcc"
+                    },
+                    "permutation": {
+                        k: v for k, v in rob["permutation"].items()
+                        if k != "permuted_mcc"
+                    },
+                    "bootstrap_ci": rob["bootstrap_ci"],
+                    "repeated": rob["repeated"],
+                    "leak_free_threshold": rob["leak_free_threshold"],
+                }
+                all_robustness[task_key] = rob_result
+                robustness_files[task_key] = f"robustness_{task_key}.json"
+                (rob_dir / robustness_files[task_key]).write_text(
+                    json.dumps(rob_result, indent=2, default=_json_default)
+                )
+                msg(
+                    f"Robustness ({task_key}): Y-scramble "
+                    f"{'PASS' if rob['y_scrambling']['pass'] else 'FAIL'} "
+                    f"(real {rob['y_scrambling']['real_mcc']:.3f} vs max scrambled "
+                    f"{rob['y_scrambling']['scrambled_max']}); permutation p="
+                    f"{rob['permutation']['p_value']}."
                 )
 
             test_ids = (
@@ -1579,6 +1722,8 @@ def run_training_job(
             export_files=export_files,
             append_notes=append_notes,
             append=append_mode,
+            all_robustness=all_robustness,
+            robustness_files=robustness_files,
         )
         # session_id is filled at render time from the polling request's cookie
         _write_job(
@@ -1774,6 +1919,35 @@ def predict():
                     "them from the upload or retrain after excluding them. Overlaps: "
                     + "; ".join(parts)
                 )
+
+        # Applicability-domain columns (students' notebook ver3, AD-lite).
+        if smiles_col:
+            ad_task = None
+            if predict_activity and (
+                (model_dir / f"activity_{selected_model}.pkl").exists()
+                or (model_dir / "activity.pkl").exists()
+            ):
+                ad_task = "activity"
+            elif predict_toxicity and (
+                (model_dir / f"toxicity_{selected_model}.pkl").exists()
+                or (model_dir / "toxicity.pkl").exists()
+            ):
+                ad_task = "toxicity"
+            if ad_task:
+                try:
+                    ad_cols = applicability_columns(df, smiles_col, ad_task, selected_model)
+                except Exception as e:
+                    ad_cols = None
+                    flash(f"⚠️ Applicability-domain check failed: {e}", "error")
+                if ad_cols:
+                    for col, vals in ad_cols.items():
+                        results[col] = vals
+                    n_in = int(ad_cols["In_Applicability_Domain"].sum())
+                    flash(
+                        f"ℹ️ Applicability domain ({ad_task} training): {n_in}/{len(df)} "
+                        "compounds in domain (Tanimoto ≥ 0.30).",
+                        "info",
+                    )
 
         # Activity prediction
         if predict_activity:
@@ -2241,6 +2415,29 @@ def ranking():
                     + "; ".join(parts)
                 )
 
+        # Applicability-domain columns (students' notebook ver3, AD-lite).
+        if smiles_col:
+            ad_task = None
+            if (model_dir / f"activity_{selected_model}.pkl").exists() or (model_dir / "activity.pkl").exists():
+                ad_task = "activity"
+            elif (model_dir / f"toxicity_{selected_model}.pkl").exists() or (model_dir / "toxicity.pkl").exists():
+                ad_task = "toxicity"
+            if ad_task:
+                try:
+                    ad_cols = applicability_columns(df, smiles_col, ad_task, selected_model)
+                except Exception as e:
+                    ad_cols = None
+                    flash(f"⚠️ Applicability-domain check failed: {e}", "error")
+                if ad_cols:
+                    for col, vals in ad_cols.items():
+                        results[col] = vals
+                    n_in = int(ad_cols["In_Applicability_Domain"].sum())
+                    flash(
+                        f"ℹ️ Applicability domain ({ad_task} training): {n_in}/{len(df)} "
+                        "compounds in domain (Tanimoto ≥ 0.30).",
+                        "info",
+                    )
+
         # Activity prediction
         act_path = app.config["MODEL_FOLDER"] / f"activity_{selected_model}.pkl"
         if not act_path.exists():
@@ -2362,6 +2559,9 @@ def ranking():
             "safety_score", "priority_score",
         ]
         export_cols = [c for c in export_cols if c in results.columns]
+        for c in ("Max_Train_Similarity", "In_Applicability_Domain", "Identical_to_Training"):
+            if c in results.columns and c not in export_cols:
+                export_cols.append(c)
         if "Source_File" in results.columns:
             export_cols.append("Source_File")
         result_path = sess_dir / "ranking.csv"
@@ -2394,7 +2594,8 @@ def ranking():
         for c in ["Wiener", "Zagreb1", "Zagreb2", "Balaban_RDKit",
                   "Activity_Prediction", "Activity_Score", "Activity_Predicted_Label",
                   "Toxicity_Prediction", "Toxicity_Score", "Toxicity_Predicted_Label",
-                  "Safety_Score", "safety_score", "Priority_Score", "priority_score"]:
+                  "Safety_Score", "safety_score", "Priority_Score", "priority_score",
+                  "Max_Train_Similarity", "In_Applicability_Domain", "Identical_to_Training"]:
             if c in results_display.columns:
                 preview_cols.append(c)
         preview = results_display[preview_cols].to_dict(orient="records")

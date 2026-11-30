@@ -160,6 +160,13 @@ BEFORE YOU START — The Workflow
       Models trained before this feature have no stored training compounds, so
       appending to them is refused until you train them normally once.
 
+    🛡️  OPTIONAL ROBUSTNESS CHECKS: tick "Run robustness checks" to add
+        Y-scrambling, an exact permutation p-value, bootstrap 95% confidence
+        intervals, repeated scaffold-grouped evaluation, and a leak-free F2
+        decision threshold. This runs after training and can take several
+        minutes; the run counts can be tuned with CRABLOX_Y_SCRAMBLES,
+        CRABLOX_PERMUTATIONS, CRABLOX_BOOTSTRAPS and CRABLOX_REPEATS.
+
     ⚠️  USING AN EXISTING NAME will overwrite the previous model.
     ⚠️  DUPLICATE SMILES are detected and handled:
         - Same SMILES, same label → first copy kept, rest dropped.
@@ -415,6 +422,11 @@ BEFORE YOU START — The Workflow
         prediction. Models trained before training-data tracking have no
         stored manifest, so the check is skipped with a warning for them.
 
+    🧪 APPLICABILITY DOMAIN: when the selected model has a stored training
+        manifest, the results also include the maximum Tanimoto similarity to
+        the training set, an "in domain" flag (similarity ≥ 0.30), and an
+        identity flag. Out-of-domain compounds get weaker predictions.
+
 
 2.3  Understanding the Results
 ────────────────────────────────
@@ -637,6 +649,10 @@ BEFORE YOU START — The Workflow
         because such rows would dominate the Top 15 as recall rather than
         prediction. Legacy models without a training manifest produce a
         warning instead of a block.
+
+    🧪 APPLICABILITY DOMAIN: ranking results include maximum Tanimoto
+        similarity to the activity training set and in-domain / identity flags
+        whenever the model has a stored training manifest.
 
 4.4  Sample Output — Top 15 Ranked Compounds
 ────────────────────────────────────────────
