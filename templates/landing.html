@@ -109,7 +109,7 @@ footer strong{color:var(--ink)}
 <header><div class="wrap">
 <a class="brand" href="{{ url_for('index') }}"><img src="{{ url_for('static', filename='img/logo-crablox.webp') }}" alt=""><span class="brand-name">CRABLOX</span></a>
 <nav aria-label="Main">
-<a href="{{ url_for('train') }}">Train</a><a href="{{ url_for('predict') }}">Predict</a><a href="{{ url_for('plant') }}">Plant</a><a href="{{ url_for('ranking') }}">Rank</a><a href="{{ url_for('team') }}">Team</a>{% if current_user.is_authenticated %}<a href="{{ url_for('settings') }}">Settings</a><a class="login" href="{{ url_for('logout') }}">Log out</a>{% else %}<a href="{{ url_for('register') }}">Register</a><a class="login" href="{{ url_for('login') }}">Log in</a>{% endif %}
+<a href="{{ url_for('train') }}">Train</a><a href="{{ url_for('predict') }}">Predict</a><a href="{{ url_for('ranking') }}">Rank</a><a href="{{ url_for('team') }}">Team</a>{% if current_user.is_authenticated %}<a href="{{ url_for('settings') }}">Settings</a><a class="login" href="{{ url_for('logout') }}">Log out</a>{% else %}<a href="{{ url_for('register') }}">Register</a><a class="login" href="{{ url_for('login') }}">Log in</a>{% endif %}
 </nav></div></header>
 
 <main id="top">
@@ -126,7 +126,7 @@ footer strong{color:var(--ink)}
 
 <section id="tools"><div class="wrap">
 <h2 class="tag">What you can do</h2>
-<p class="sub">Four tools share one pipeline. Start with a plant or a file of molecules.</p>
+<p class="sub">Three tools share one pipeline. Start with a file of molecules.</p>
 <div class="tools">
 <article class="panel tool t1"><h3><svg viewBox="0 0 32 32"><path d="M5 27V5M5 27h22M9 21l6-7 5 4 7-10"/></svg>Train a model</h3>
 <p>Upload a CSV or Excel file of SMILES and labels. CRABLOX extracts 204 standard + 4 topological = 208 features Hepatotoxicity 215 + 4 = 219, trains a Random Forest, and shows ROC curves and confusion matrices.</p>
@@ -136,10 +136,6 @@ footer strong{color:var(--ink)}
 <p>Upload new SMILES and get activity and toxicity scores from your trained models. Download the results as a CSV.</p>
 <ul class="chips"><li>SMILES auto-detection</li><li>Activity and toxicity scores</li><li>CSV download</li></ul>
 <a class="btn line" href="{{ url_for('predict') }}">Predict compounds</a></article>
-<article class="panel tool t3"><h3><svg viewBox="0 0 32 32"><path d="M6 26C6 14 14 6 27 5c1 13-7 21-19 21zM6 26l12-12"/></svg>Search by plant</h3>
-<p>Type a plant name, or add a photo. CRABLOX looks up its known compounds in the built-in database and scores each one.</p>
-<ul class="chips"><li>Photo upload</li><li>Built-in compound database</li><li>Automatic SMILES</li></ul>
-<a class="btn line" href="{{ url_for('plant') }}">Search by plant</a></article>
 <article class="panel tool t4"><h3><svg viewBox="0 0 32 32"><path d="M4 27h24M7 27V17h5v10M13.5 27V7h5v20M20 27V13h5v14"/></svg>Rank compounds</h3>
 <p>Score every compound by activity and safety together, then see the top 15. Download the ranking as a CSV.</p>
 <ul class="chips"><li>Selectable formulas</li><li>Top 15 view</li><li>Ranking CSV</li></ul>

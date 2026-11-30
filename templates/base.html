@@ -33,9 +33,6 @@
                 <a class="btn btn-sm {% if current_user.is_authenticated %}btn-light{% else %}btn-outline-light{% endif %}" href="{{ url_for('predict') }}">
                     <i class="bi bi-lightning"></i> Predict
                 </a>
-                <a class="btn btn-sm {% if current_user.is_authenticated %}btn-light{% else %}btn-outline-light{% endif %}" href="{{ url_for('plant') }}">
-                    <i class="bi bi-flower1"></i> Plant
-                </a>
                 <a class="btn btn-sm {% if current_user.is_authenticated %}btn-light{% else %}btn-outline-light{% endif %}" href="{{ url_for('ranking') }}">
                     <i class="bi bi-trophy"></i> Rank
                 </a>
