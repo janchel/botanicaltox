@@ -155,7 +155,7 @@ footer strong{color:var(--ink)}
 </div>
 <div class="panel res"><div class="big" id="pv" aria-live="polite">0.224</div>
 <p>Priority score</p><div class="bar"><i id="pb"></i></div>
-<div class="formula">Safety = 1 − Toxicity<br>Priority = Activity × Safety</div>
+<div class="formula" id="crab-formula">Priority = Activity × (1 − Toxicity)</div>
 <p id="sv" style="margin-top:.8rem">Safety score 0.517</p></div>
 </div></div></section>
 
@@ -196,6 +196,7 @@ document.getElementById("av").textContent=A.toFixed(3);
 document.getElementById("tv").textContent=T.toFixed(3);
 document.getElementById("pv").textContent=P.toFixed(3);
 document.getElementById("sv").textContent="Safety score "+S.toFixed(3);
+document.getElementById("crab-formula").textContent="Priority = "+A.toFixed(3)+" × (1 − "+T.toFixed(3)+") = "+P.toFixed(3);
 document.getElementById("pb").style.width=(P*100)+"%";}
 a.addEventListener("input",up);t.addEventListener("input",up);up();
 })();
